@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Meu Bolso BR</title>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/idb@7/build/umd.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Inter', sans-serif; background: #f3f4f6; color: #1f2937; }
+    .container { max-width: 640px; margin: auto; padding: 1rem; }
+    header { background: #10b981; color: white; padding: 1rem; text-align: center; border-radius: 0 0 1rem 1rem; }
+    nav { display: flex; justify-content: center; gap: 1rem; margin-top: 0.75rem; }
+    nav button { background: transparent; color: white; border: none; padding: 0.5rem 1rem; border-radius: 0.5rem; font-weight: 600; cursor: pointer; }
+    nav button.active { background: white; color: #10b981; }
+    form { background: white; padding: 1rem; border-radius: 1rem; box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin: 1rem 0; }
+    input, select { width: 100%; padding: 0.75rem; margin: 0.5rem 0; border: 1px solid #d1d5db; border-radius: 0.5rem; }
+    label { display: flex; align-items: center; gap: 0.5rem; margin: 0.5rem 0; }
+    button { background: #10b981; color: white; border: none; padding: 0.75rem; border-radius: 0.5rem; font-weight: 600; cursor: pointer; }
+    button.cancel { background: #6b7280; }
+    .item { background: white; padding: 0.75rem; border-radius: 0.75rem; box-shadow: 0 1px 4px rgba(0,0,0,0.1); margin: 0.5rem 0; display: flex; justify-content: space-between; align-items: center; }
+    .tag { background: #fee2e2; color: #dc2626; padding: 0.25rem 0.5rem; border-radius: 0.5rem; font-size: 0.75rem; }
+    .report { background: white; padding: 1rem; border-radius: 1rem; box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin: 1rem 0; }
+    .total { border-top: 1px solid #e5e7eb; padding-top: 0.5rem; font-weight: 700; display: flex; justify-content: space-between; }
+    .card { color: #dc2626; font-size: 0.875rem; display: flex; justify-content: space-between; margin-top: 0.5rem; }
+    h1, h2, h3 { margin: 0.5rem 0; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script>
+    const { useState, useEffect } = React;
+    const { openDB } = idb;
+
+    const DB_NAME = 'MeuBolsoDB';
+    const STORE = 'gastos';
+
+    const initDB = () => openDB(DB_NAME, 1, { 
+      upgrade(db) { 
+        if (!db.objectStoreNames.contains(STORE)) {
+          db.createObjectStore(STORE, { keyPath: 'id', autoIncrement: true });
+        }
+      }
+    });
+
+    const addGasto = async (gasto) => {
+      const db = await initDB();
+      await db.add(STORE, { ...gasto, data: gasto.data.toISOString() });
+    };
+
+    const getAllGastos = async () => {
+      const db = await initDB();
+      const gastos = await db.getAll(STORE);
+      return gastos.map(g => ({ ...g, data: new Date(g.data) })).sort((a, b) => b.data - a.data);
+    };
+
+    const updateGasto = async (gasto) => {
+      const db = await initDB();
+      await db.put(STORE, { ...gasto, data: gasto.data.toISOString() });
+    };
+
+    const deleteGasto = async (id) => {
+      const db = await initDB();
+      await db.delete(STORE, id);
+    };
+
+    const formatValor = (valor) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(valor);
+    const formatData = (data) => new Intl.DateTimeFormat('pt-BR').format(data);
+
+    const CATEGORIAS = ['Contas', 'Lazer', 'Feira', 'Transporte', 'Outros'];
+
+    const Header = ({ activeTab, setActiveTab }) => (
+      <header>
+        <h1>Meu Bolso BR</h1>
+        <nav>
+          <button className={activeTab === 'home' ? 'active' : ''} onClick={() => setActiveTab('home')}>
+            Gastos
+          </button>
+          <button className={activeTab === 'relatorio' ? 'active' : ''} onClick={() => setActiveTab('relatorio')}>
+            Relatórios
+          </button>
+        </nav>
+      </header>
+    );
+
+    const GastoForm = ({ onAdd, gastoEdit, onUpdate, onCancel }) => {
+      const [valor, setValor] = useState(gastoEdit?.valor?.toString() || '');
+      const [categoria, setCategoria] = useState(gastoEdit?.categoria || CATEGORIAS[0]);
+      const [data, setData] = useState(gastoEdit?.data ? gastoEdit.data.toISOString().split('T')[0] : new Date().toISOString().split('T')[0]);
+      const [cartao, setCartao] = useState(gastoEdit?.cartao || false);
+
+      const handleSubmit = (e) => {
+        e.preventDefault();
+        const novoGasto = {
+          valor: parseFloat(valor),
+          categoria,
+          data: new Date(data),
+          cartao,
+          id: gastoEdit?.id,
+        };
+        if (gastoEdit) {
+          onUpdate(novoGasto);
+        } else {
+          onAdd(novoGasto);
+        }
+        setValor('');
+        setCategoria(CATEGORIAS[0]);
+        setData(new Date().toISOString().split('T')[0]);
+        setCartao(false);
+      };
+
+      return (
+        <form onSubmit={handleSubmit}>
+          <h3>{gastoEdit ? 'Editar Gasto' : 'Novo Gasto'}</h3>
+          <input type="number" step="0.01" placeholder="Valor (R$)" value={valor} onChange={(e) => setValor(e.target.value)} required />
+          <select value={categoria} onChange={(e) => setCategoria(e.target.value)}>
+            {CATEGORIAS.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+          </select>
+          <input type="date" value={data} onChange={(e) => setData(e.target.value)} required />
+          <label>
+            <input type="checkbox" checked={cartao} onChange={(e) => setCartao(e.target.checked)} />
+            Pago com cartão de crédito
+          </label>
+          <div style={{display: 'flex', gap: '0.5rem'}}>
+            <button type="submit" style={{flex: 1}}>{gastoEdit ? 'Salvar' : 'Adicionar'}</button>
+            {gastoEdit && <button type="button" className="cancel" onClick={onCancel}>Cancelar</button>}
+          </div>
+        </form>
+      );
+    };
+
+    const GastoItem = ({ gasto, onEdit, onDelete }) => (
+      <div className="item">
+        <div>
+          <div style={{fontWeight: 600}}>{formatValor(gasto.valor)}</div>
+          <div style={{fontSize: '0.875rem', color: '#6b7280'}}>{gasto.categoria} • {formatData(gasto.data)}</div>
+          {gasto.cartao && <span className="tag">Cartão</span>}
+        </div>
+        <div style={{display: 'flex', gap: '0.5rem'}}>
+          <button onClick={() => onEdit(gasto)} style={{color: '#2563eb', background: 'none', border: 'none', cursor: 'pointer'}}>
+            ✏️
+          </button>
+          <button onClick={() => onDelete(gasto.id)} style={{color: '#dc2626', background: 'none', border: 'none', cursor: 'pointer'}}>
+            🗑️
+          </button>
+        </div>
+      </div>
+    );
+
+    const RelatorioMensal = ({ gastos, mes, ano }) => {
+      const gastosFiltrados = gastos.filter(g => g.data.getMonth() + 1 === mes && g.data.getFullYear() === ano);
+      const porCategoria = {};
+      let totalGeral = 0;
+      let totalCartao = 0;
+
+      gastosFiltrados.forEach(g => {
+        porCategoria[g.categoria] = (porCategoria[g.categoria] || 0) + g.valor;
+        totalGeral += g.valor;
+        if (g.cartao) totalCartao += g.valor;
+      });
+
+      if (gastosFiltrados.length === 0) return null;
+
+      return (
+        <div className="report">
+          <h3>{new Date(ano, mes - 1).toLocaleString('pt-BR', { month: 'long', year: 'numeric' })}</h3>
+          {Object.entries(porCategoria).map(([cat, valor]) => (
+            <div key={cat} style={{display: 'flex', justifyContent: 'space-between', margin: '0.25rem 0'}}>
+              <span>{cat}</span>
+              <span style={{fontWeight: 500}}>{formatValor(valor)}</span>
+            </div>
+          ))}
+          <div className="total">
+            <span>Total</span>
+            <span>{formatValor(totalGeral)}</span>
+          </div>
+          <div className="card">
+            <span>Cartão de Crédito</span>
+            <span>{formatValor(totalCartao)}</span>
+          </div>
+        </div>
+      );
+    };
+
+    const App = () => {
+      const [gastos, setGastos] = useState([]);
+      const [activeTab, setActiveTab] = useState('home');
+      const [gastoEdit, setGastoEdit] = useState(null);
+
+      useEffect(() => {
+        const carregarGastos = async () => {
+          try {
+            const data = await getAllGastos();
+            setGastos(data);
+          } catch (error) {
+            console.error('Erro ao carregar gastos:', error);
+          }
+        };
+        carregarGastos();
+      }, []);
+
+      const handleAdd = async (gasto) => {
+        try {
+          await addGasto(gasto);
+          const data = await getAllGastos();
+          setGastos(data);
+        } catch (error) {
+          console.error('Erro ao adicionar gasto:', error);
+        }
+      };
+
+      const handleUpdate = async (gasto) => {
+        try {
+          await updateGasto(gasto);
+          setGastoEdit(null);
+          const data = await getAllGastos();
+          setGastos(data);
+        } catch (error) {
+          console.error('Erro ao atualizar gasto:', error);
+        }
+      };
+
+      const handleDelete = async (id) => {
+        if (confirm('Tem certeza que quer remover este gasto?')) {
+          try {
+            await deleteGasto(id);
+            const data = await getAllGastos();
+            setGastos(data);
+          } catch (error) {
+            console.error('Erro ao remover gasto:', error);
+          }
+        }
+      };
+
+      const totalGeral = gastos.reduce((acc, g) => acc + g.valor, 0);
+      const anos = [...new Set(gastos.map(g => g.data.getFullYear()))].sort((a, b) => b - a);
+
+      return (
+        <div className="container">
+          <Header activeTab={activeTab} setActiveTab={setActiveTab} />
+          {activeTab === 'home' ? (
+            <>
+              <GastoForm
+                onAdd={handleAdd}
+                gastoEdit={gastoEdit}
+                onUpdate={handleUpdate}
+                onCancel={() => setGastoEdit(null)}
+              />
+              <div style={{textAlign: 'right', fontWeight: 700, margin: '0.5rem 0', fontSize: '1.25rem'}}>
+                Total Geral: {formatValor(totalGeral)}
+              </div>
+              {gastos.length === 0 ? (
+                <p style={{textAlign: 'center', color: '#6b7280'}}>Nenhum gasto cadastrado. Adicione o primeiro!</p>
+              ) : (
+                gastos.map(gasto => (
+                  <GastoItem
+                    key={gasto.id}
+                    gasto={gasto}
+                    onEdit={setGastoEdit}
+                    onDelete={handleDelete}
+                  />
+                ))
+              )}
+            </>
+          ) : (
+            <div>
+              <h2 style={{margin: '1rem 0'}}>Relatórios por Mês e Ano</h2>
+              {anos.length === 0 ? (
+                <p style={{textAlign: 'center', color: '#6b7280'}}>Nenhum gasto para relatórios. Adicione alguns!</p>
+              ) : (
+                anos.map(ano => (
+                  <div key={ano}>
+                    <h3 style={{fontWeight: 600, margin: '1rem 0'}}>{ano}</h3>
+                    <div style={{display: 'grid', gap: '1rem', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr)'}}>
+                      {[1,2,3,4,5,6,7,8,9,10,11,12].map(mes => (
+                        <RelatorioMensal key={`${ano}-${mes}`} gastos={gastos} mes={mes} ano={ano} />
+                      ))}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
